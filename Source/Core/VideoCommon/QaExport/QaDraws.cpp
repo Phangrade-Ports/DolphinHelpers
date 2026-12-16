@@ -39,15 +39,22 @@ Draw s_draw;
 u32 s_draw_n = 0, s_window_vblank = 0, s_last_window = 0;
 std::string s_window_lines;
 
+void WriteWindow()
+{
+  if (s_window_vblank)
+    Detail::WriteText(Detail::S().draws.get(), s_window_lines);
+  Detail::GeomFrameEnd(s_window_vblank != 0);
+  s_window_lines.clear();
+  s_window_vblank = 0;
+}
+
 void OnXfbCopy()
 {
   Detail::Session& s = Detail::S();
-  if (!s.draws || !s.opt.draws_every)
+  // A replayed FIFO frame is one window, closed by DrawsFrameEnd.
+  if (!s.draws || !s.opt.draws_every || Replaying())
     return;
-  if (s_window_vblank)
-    Detail::WriteText(s.draws.get(), s_window_lines);
-  s_window_lines.clear();
-  s_window_vblank = 0;
+  WriteWindow();
   const u32 v = CurrentVBlank();
   if (v / s.opt.draws_every > s_last_window / s.opt.draws_every)
     s_window_vblank = s_last_window = v, s_draw_n = 0;
@@ -83,18 +90,13 @@ u64 HashUid(const Uid& uid)
   return qa_fnv1a64(uid.GetUidData(), uid.GetUidDataSize());
 }
 
-void Transform(const float pos[3], u32 matrix_row)
+void Transform(const float pos[3], u32 matrix_row, const u8* vertex,
+               const PortableVertexDeclaration& decl)
 {
-  const float* m = &xfmem.posMatrices[(matrix_row & 63) * 4];
-  float v[3];
-  for (int r = 0; r < 3; ++r)
-    v[r] = m[r * 4] * pos[0] + m[r * 4 + 1] * pos[1] + m[r * 4 + 2] * pos[2] + m[r * 4 + 3];
-  const auto& p = xfmem.projection.rawProjection;
-  float cx, cy, cw;
-  if (xfmem.projection.type == ProjectionType::Perspective)
-    cx = p[0] * v[0] + p[1] * v[2], cy = p[2] * v[1] + p[3] * v[2], cw = -v[2];
-  else
-    cx = p[0] * v[0] + p[1], cy = p[2] * v[1] + p[3], cw = 1.0f;
+  float clip[4];
+  Detail::ClipPosition(pos, matrix_row, clip);
+  Detail::GeomVertex(pos, clip, matrix_row, vertex, decl);
+  const float cx = clip[0], cy = clip[1], cw = clip[3];
   if (!std::isfinite(cx) || !std::isfinite(cy) || !std::isfinite(cw))
   {
     ++s_draw.nan_inf;
@@ -203,7 +205,11 @@ bool DrawBegin(int primitive, int count, int vat)
     return false;
   Detail::PassBeforeDraw(CurrentVBlank(), bpmem.blendmode.hex, bpmem.blendmode.blend_enable);
   s_draw = Draw{};
+  if (Replaying() && s.draws && !s_window_vblank && (CurrentVBlank() - 1) % s.opt.draws_every == 0)
+    s_window_vblank = CurrentVBlank(), s_draw_n = 0;
   s_draw.record = s.draws && s_window_vblank != 0;
+  if (s_draw.record)
+    Detail::GeomDrawBegin();
   s_draw.primitive = primitive, s_draw.count = count, s_draw.vat = vat;
   return true;
 }
@@ -222,6 +228,11 @@ void DrawVertices(const uint8_t* data, int count, const PortableVertexDeclaratio
     if (!std::isfinite(pos[0]) || !std::isfinite(pos[1]) || !std::isfinite(pos[2]))
     {
       ++s_draw.nan_inf;
+      // Kept in bones_or_verts.bin so the comparison can name the broken vertex.
+      const u32 row = decl.posmtx.enable ? data[decl.posmtx.offset] : default_row;
+      float clip[4];
+      Detail::ClipPosition(pos, row, clip);
+      Detail::GeomVertex(pos, clip, row, data, decl);
       continue;
     }
     for (int a = 0; a < 3; ++a)
@@ -230,7 +241,7 @@ void DrawVertices(const uint8_t* data, int count, const PortableVertexDeclaratio
       s_draw.model_min[a] = first ? pos[a] : std::min(s_draw.model_min[a], pos[a]);
       s_draw.model_max[a] = first ? pos[a] : std::max(s_draw.model_max[a], pos[a]);
     }
-    Transform(pos, decl.posmtx.enable ? data[decl.posmtx.offset] : default_row);
+    Transform(pos, decl.posmtx.enable ? data[decl.posmtx.offset] : default_row, data, decl);
   }
 }
 
@@ -239,7 +250,10 @@ void DrawEnd()
   Detail::PassAfterDraw();
   const u32 n = s_draw_n++;
   if (s_draw.record)
+  {
     s_window_lines += DrawJson(s_window_vblank, n);
+    Detail::GeomDrawEnd(s_window_vblank, n, s_draw.primitive);
+  }
 }
 
 void OnEfbCopy(bool to_xfb, uint32_t dest, int left, int top, int right, int bottom, bool clear)
@@ -253,6 +267,13 @@ void OnEfbCopy(bool to_xfb, uint32_t dest, int left, int top, int right, int bot
 
 namespace Detail
 {
+void DrawsFrameEnd()
+{
+  if (S().draws)
+    WriteWindow();
+  s_draw_n = 0;
+}
+
 void DrawsClose()
 {
   s_window_lines.clear();

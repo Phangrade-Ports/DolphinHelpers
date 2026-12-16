@@ -16,6 +16,7 @@
 #include "Core/CoreTiming.h"
 #include "Core/HW/Memmap.h"
 #include "Core/HW/SystemTimers.h"
+#include "Core/HW/VideoInterface.h"
 #include "Core/Host.h"
 #include "Core/QaExport/QaState.h"
 #include "Core/System.h"
@@ -92,6 +93,7 @@ void CloseStreams()
   g_gx = false;
   GxClose();
   DrawsClose();
+  GeomClose();
   RamClose();
   AudioClose();
   s.digests.reset();
@@ -128,6 +130,17 @@ std::string MetaJson(bool complete)
     exports += ",\"ram4k\"";
   if (o.audio)
     exports += ",\"audio\"";
+  if (o.geom)
+    exports += ",\"geom\"";
+  std::string snapshot;
+  if (!o.snapshot.empty())
+  {
+    const SnapshotInfo& n = s.snapshot;
+    snapshot = fmt::format(
+        "  \"snapshot_base_vblank\": {},\n  \"snapshot_tier\": 2,\n  \"snapshot\": "
+        "{{\"sha256\": \"{}\", \"frame_span\": {}, \"fifo_frames\": {}}},\n",
+        n.qa_base_vblank, n.sha256, n.frame_span, n.fifo_frames);
+  }
   std::string captured;
   for (const u32 v : CapturedFrames())
     captured += (captured.empty() ? "" : ",") + std::to_string(v);
@@ -137,7 +150,7 @@ std::string MetaJson(bool complete)
       "  \"console\": \"{}\",\n  \"helper_name\": \"DolphinHelpers\",\n"
       "  \"helper_git_sha\": {},\n  \"cpu_backend\": \"cpu_core_{}\",\n  \"gpu_backend\": {},\n"
       "  \"media\": {{\"path\": {}, \"game_id\": {}, \"vfs_redirects\": []}},\n"
-      "  \"determinism\": {{\"rtc_seed\": 946684800, \"threaded_rendering\": false, "
+      "{}  \"determinism\": {{\"rtc_seed\": {}, \"threaded_rendering\": false, "
       "\"guest_clocked_audio\": true, \"strict_single_thread_sched\": true}},\n"
       "  \"clocks\": {{\"cpu_hz\": {}, \"vblank_hz\": {:.8f}, \"audio_sample_rate_hz\": {}, "
       "\"nominal_samples_per_vblank\": {:.3f}}},\n"
@@ -148,6 +161,7 @@ std::string MetaJson(bool complete)
       "  \"options\": {{\"max_vblanks\": {}, \"png_every\": {}, \"draws_every\": {}, "
       "\"pass_dump_frame\": {}, \"ram_deltas\": {}, \"audio\": {}}},\n"
       "  \"files\": {{\"draws\": \"draws.jsonl\", \"digests\": \"vblank_digests.jsonl\", "
+      "\"geom\": \"bones_or_verts.bin\", "
       "\"ram_pages\": \"ram4k_pages.bin\", \"ram_deltas\": \"ram_deltas.jsonl\", "
       "\"audio_wav\": \"audio.wav\", \"audio_pcm\": \"audio.pcm\", \"audio_meta\": "
       "\"audio.json\", \"frames\": \"frames/frame_NNNNNN.png\", \"passes\": "
@@ -155,7 +169,7 @@ std::string MetaJson(bool complete)
       complete ? "true" : "false", s.wii ? "wii_ppc" : "gamecube_ppc",
       JsonString(Common::GetScmRevGitStr()), static_cast<int>(Config::Get(Config::MAIN_CPU_CORE)),
       JsonString(Config::Get(Config::MAIN_GFX_BACKEND)), JsonString(s.media_name),
-      JsonString(s.game_id), s.cpu_hz, s.vblank_hz, rate,
+      JsonString(s.game_id), snapshot, s.snapshot.rtc_seed, s.cpu_hz, s.vblank_hz, rate,
       s.vblank_hz > 0 ? rate / s.vblank_hz : 0.0, RamRegionsJson(false), RamRegionsJson(true),
       exports, s.vblank, s.first_digest, s.last_digest, captured,
       o.audio ? s.audio.frames : 0, s.dropped.load(), o.max_vblanks, o.png_every, o.draws_every,
@@ -165,7 +179,7 @@ std::string MetaJson(bool complete)
 void CaptureMediaInfo(Core::System& system)
 {
   Session& s = S();
-  s.game_id = SConfig::GetInstance().GetGameID();
+  s.game_id = s.snapshot.game_id.empty() ? SConfig::GetInstance().GetGameID() : s.snapshot.game_id;
   s.wii = system.IsWii();
   s.cpu_hz = system.GetSystemTimers().GetTicksPerSecond();
   s.mem1_size = system.GetMemory().GetRamSizeReal();
@@ -190,7 +204,8 @@ bool Begin(const std::string& media_path)
   for (const char* stale : {"frames", "passes"})
     File::DeleteDirRecursively(Detail::OutPath(stale));
   for (const char* stale : {"meta.json", "manifest.json", "draws.jsonl", "ram_deltas.jsonl",
-                            "ram4k_pages.bin", "ram4k_pages_mem2.bin", "audio_stream.pcm"})
+                            "ram4k_pages.bin", "ram4k_pages_mem2.bin", "audio_stream.pcm",
+                            "bones_or_verts.bin"})
   {
     File::Delete(Detail::OutPath(stale));
   }
@@ -199,6 +214,8 @@ bool Begin(const std::string& media_path)
   s.digests = Detail::OpenOut("vblank_digests.jsonl");
   if (s.opt.draws_every)
     s.draws = Detail::OpenOut("draws.jsonl");
+  if (s.opt.geom)
+    Detail::GeomOpen();
   if (s.opt.ram)
     s.ram_jsonl = Detail::OpenOut("ram_deltas.jsonl");
   if (s.opt.audio)
@@ -213,7 +230,9 @@ uint32_t CurrentVBlank()
   return Detail::S().vblank + 1;
 }
 
-void OnVBlank(Core::System& system)
+namespace
+{
+void EndVBlank(Core::System& system)
 {
   Detail::Session& s = Detail::S();
   if (!g_active)
@@ -226,7 +245,9 @@ void OnVBlank(Core::System& system)
   static u64 s_ticks[3] = {};
   const u64 tick = system.GetCoreTiming().GetTicks();
   s_ticks[0] = s_ticks[1], s_ticks[1] = s_ticks[2], s_ticks[2] = tick;
-  if (v >= 3 && tick > s_ticks[0])
+  if (Replaying())
+    s.vblank_hz = system.GetVideoInterface().GetTargetRefreshRate();
+  else if (v >= 3 && tick > s_ticks[0])
     s.vblank_hz = 2.0 * static_cast<double>(s.cpu_hz) / static_cast<double>(tick - s_ticks[0]);
   std::string line =
       fmt::format("{{\"vblank\":{},\"emu_tick\":{}", v, tick);
@@ -247,6 +268,25 @@ void OnVBlank(Core::System& system)
     Detail::CloseStreams();
     Host_Message(HostMessageID::WMUserStop);
   }
+}
+}  // namespace
+
+void OnVBlank(Core::System& system)
+{
+  if (!Replaying())
+    EndVBlank(system);
+}
+
+bool OnReplayFrame(Core::System& system)
+{
+  if (!Replaying())
+    return false;
+  if (g_active)
+  {
+    Detail::DrawsFrameEnd();
+    EndVBlank(system);
+  }
+  return !g_active;
 }
 
 bool WantFramePng()

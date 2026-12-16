@@ -26,6 +26,14 @@ struct AudioState
   std::string rate_changes;  // JSON objects, comma separated
 };
 
+struct SnapshotInfo
+{
+  u32 qa_base_vblank = 0;  // guest vblank T; exported vblank N is guest vblank T + N
+  u32 frame_span = 0, fifo_frames = 0;
+  u64 rtc_seed = 946684800;
+  std::string game_id, sha256, temp_dff;
+};
+
 struct Session
 {
   Options opt;
@@ -40,6 +48,7 @@ struct Session
   u32 mem1_size = 0, mem2_size = 0;
   std::atomic<u64> dropped{0};
   AudioState audio;
+  SnapshotInfo snapshot;
 };
 
 Session& S();
@@ -67,5 +76,16 @@ void GxClose();
 void PassEfbCopy(bool to_xfb, u32 dest, int left, int top, int right, int bottom, bool clear);
 void PassBeforeDraw(u32 vblank, u32 blend_hex, bool blend_enable);
 void PassAfterDraw();
+void DrawsFrameEnd();  // replayed frames only
 void DrawsClose();
+
+// VideoCommon/QaExport/QaGeom.cpp
+void ClipPosition(const float pos[3], u32 matrix_row, float out[4]);
+void GeomOpen();
+void GeomDrawBegin();
+void GeomVertex(const float pos[3], const float clip[4], u32 matrix_row, const u8* vertex,
+                const PortableVertexDeclaration& decl);
+void GeomDrawEnd(u32 vblank, u32 draw_n, int primitive);
+void GeomFrameEnd(bool keep);
+void GeomClose();
 }  // namespace QaExport::Detail

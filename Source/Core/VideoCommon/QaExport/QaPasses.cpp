@@ -155,6 +155,9 @@ void WriteJson(bool complete)
 
 void PassBeforeDraw(u32 vblank, u32 blend_hex, bool blend_enable)
 {
+  // A replayed frame is dumped exactly: no earlier XFB copy is needed to open the window.
+  if (s_window == Window::Idle && Replaying() && S().opt.pass_frame == vblank)
+    s_window = Window::Armed;
   if (s_window == Window::Armed)
   {
     s_window = Window::Open;
@@ -190,7 +193,7 @@ void PassEfbCopy(bool to_xfb, u32 dest, int left, int top, int right, int bottom
   const u32 vblank = CurrentVBlank();
   if (!frame)
     return;
-  if (s_window == Window::Idle && to_xfb && vblank >= frame)
+  if (s_window == Window::Idle && to_xfb && vblank >= frame && !Replaying())
   {
     s_window = Window::Armed;  // opens at the next draw, after this copy's clear
     return;

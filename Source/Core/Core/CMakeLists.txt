@@ -62,6 +62,8 @@ add_library(core
   QaExport/QaExport.h
   QaExport/QaRam.cpp
   QaExport/QaSession.cpp
+  QaExport/QaSnapshot.cpp
+  QaExport/QaSnapshot.h
   QaExport/QaState.h
   QaExport/qa_export_common.h
   SoAL/LuaDebuggerController.cpp

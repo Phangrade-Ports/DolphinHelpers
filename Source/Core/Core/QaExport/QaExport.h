@@ -29,6 +29,9 @@ struct Options
   uint32_t timeout_s = 0;    // --qa-timeout: hard watchdog, exit code 124
   bool ram = false;          // --qa-ram-deltas
   bool audio = false;        // --qa-audio
+  bool geom = false;         // --qa-geom: bones_or_verts.bin for the recorded draws
+  std::string snapshot;      // --qa-load-snapshot: replay a .qasnap (QaSnapshot.h)
+  uint32_t step_frames = 0;  // --qa-step-frames: snapshot frames to replay
 };
 
 extern bool g_active;  // session open, stop vblank not reached
@@ -37,6 +40,7 @@ extern bool g_gx;      // draw or pass instrumentation requested
 // Removes --qa-* arguments from argv. Prints the problem and returns false on a bad option.
 bool ParseArgs(int* argc, char** argv);
 bool Enabled();
+bool Replaying();  // a snapshot's FIFO frames are the vblank clock, not the VI
 const Options& GetOptions();
 // Forces single-thread deterministic settings. Call after UICommon::Init, before boot.
 void ApplyConfig();
@@ -46,6 +50,8 @@ bool Finish();
 
 uint32_t CurrentVBlank();  // 1-based vblank currently being emulated
 void OnVBlank(Core::System& system);
+// FifoPlayer, after each replayed frame. True when the last requested frame is done.
+bool OnReplayFrame(Core::System& system);
 
 // GX hooks, emulation thread.
 bool DrawBegin(int primitive, int count, int vat);

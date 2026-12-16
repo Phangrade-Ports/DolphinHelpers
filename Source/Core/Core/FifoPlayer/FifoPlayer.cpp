@@ -21,6 +21,7 @@
 #include "Core/HW/SystemTimers.h"
 #include "Core/HW/VideoInterface.h"
 #include "Core/Host.h"
+#include "Core/QaExport/QaExport.h"
 #include "Core/PowerPC/MMU.h"
 #include "Core/PowerPC/PowerPC.h"
 #include "Core/System.h"
@@ -293,6 +294,8 @@ CPU::State FifoPlayer::AdvanceFrame()
   WriteFrame(m_File->GetFrame(m_CurrentFrame), m_FrameInfo[m_CurrentFrame]);
 
   ++m_CurrentFrame;
+  if (QaExport::g_active && QaExport::OnReplayFrame(m_system)) [[unlikely]]
+    return CPU::State::PowerDown;
   return CPU::State::Running;
 }
 

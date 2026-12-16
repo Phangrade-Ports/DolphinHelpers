@@ -11,6 +11,7 @@
 #include "Common/MsgHandler.h"
 #include "Core/Config/GraphicsSettings.h"
 #include "Core/Config/MainSettings.h"
+#include "Core/QaExport/QaSnapshot.h"
 #include "Core/QaExport/QaState.h"
 #include "VideoCommon/VideoConfig.h"
 
@@ -86,6 +87,12 @@ bool ParseArgs(int* argc, char** argv)
       o.ram = true;
     else if (key == "--qa-audio")
       o.audio = true;
+    else if (key == "--qa-geom")
+      o.geom = true;
+    else if (key == "--qa-load-snapshot")
+      ok = need() && (o.snapshot = value, true);
+    else if (key == "--qa-step-frames")
+      ok = need() && ParseU32(value, &o.step_frames) && o.step_frames > 0;
     else if (key == "--qa-headless")
       ;  // Always headless when exporting; accepted for the shared CLI contract.
     else
@@ -101,7 +108,19 @@ bool ParseArgs(int* argc, char** argv)
   }
   argv[write] = nullptr;
   *argc = write;
-  if (draws_flag && o.draws_every == 0)
+  if (o.step_frames && o.snapshot.empty())
+  {
+    std::fprintf(stderr, "--qa-step-frames needs --qa-load-snapshot <file.qasnap>\n");
+    return false;
+  }
+  if (!o.snapshot.empty())
+  {
+    // A snapshot replay is short, so every frame is exported in full by default.
+    o.geom = true;
+    o.png_every = o.png_every ? o.png_every : 1;
+    draws_flag = true;
+  }
+  if ((draws_flag || o.geom) && o.draws_every == 0)
     o.draws_every = 1;
   s_enabled = !o.dir.empty();
   if (any_qa && !s_enabled)
@@ -115,6 +134,11 @@ bool ParseArgs(int* argc, char** argv)
 bool Enabled()
 {
   return s_enabled;
+}
+
+bool Replaying()
+{
+  return !Detail::S().opt.snapshot.empty();
 }
 
 const Options& GetOptions()
@@ -131,13 +155,23 @@ void ApplyConfig()
   Config::SetCurrent(Config::MAIN_EMULATION_SPEED, 0.0f);
   Config::SetCurrent(Config::MAIN_USE_PANIC_HANDLERS, false);
   Config::SetCurrent(Config::MAIN_CUSTOM_RTC_ENABLE, true);
-  Config::SetCurrent(Config::MAIN_CUSTOM_RTC_VALUE, 946684800u);
+  Config::SetCurrent(Config::MAIN_CUSTOM_RTC_VALUE,
+                     static_cast<u32>(Detail::S().snapshot.rtc_seed));
   Config::SetCurrent(Config::GFX_EFB_SCALE, 1);
   // Present every field so frame PNGs exist for every requested vblank.
   Config::SetCurrent(Config::GFX_HACK_SKIP_DUPLICATE_XFBS, false);
   Config::SetCurrent(Config::GFX_FRAME_DUMPS_RESOLUTION_TYPE,
                      FrameDumpResolutionType::XFBRawResolution);
   Common::SetEnableAlert(false);
+  if (Replaying())
+  {
+    Config::SetCurrent(Config::MAIN_FIFOPLAYER_LOOP_REPLAY, false);
+    Config::SetCurrent(Config::MAIN_FIFOPLAYER_EARLY_MEMORY_UPDATES, false);
+    // Present at each XFB copy, so a frame's PNG belongs to the FIFO frame that drew it
+    // instead of to whichever VI field happens to scan it out.
+    Config::SetCurrent(Config::GFX_HACK_IMMEDIATE_XFB, true);
+    Config::SetCurrent(Config::GFX_HACK_CAP_IMMEDIATE_XFB, false);
+  }
 
   if (const uint32_t seconds = Detail::S().opt.timeout_s)
   {
@@ -145,6 +179,7 @@ void ApplyConfig()
       std::this_thread::sleep_for(std::chrono::seconds(seconds));
       std::fprintf(stderr, "qa-timeout: %u s elapsed, exiting with 124\n", seconds);
       std::fflush(stderr);
+      RemoveSnapshotTemp();
       std::_Exit(124);
     }).detach();
   }

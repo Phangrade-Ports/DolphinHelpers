@@ -22,6 +22,7 @@
 #include "Core/DolphinAnalytics.h"
 #include "Core/Host.h"
 #include "Core/QaExport/QaExport.h"
+#include "Core/QaExport/QaSnapshot.h"
 #include "Core/System.h"
 
 #include "UICommon/CommandLineParse.h"
@@ -230,7 +231,23 @@ int main(const int argc, char* argv[])
   std::unique_ptr<BootParameters> boot;
   std::string qa_media;
   bool game_specified = false;
-  if (options.is_set("exec"))
+  Common::ScopeGuard qa_snapshot_guard([] { QaExport::RemoveSnapshotTemp(); });
+  if (QaExport::Replaying())
+  {
+    if (options.is_set("exec") || options.is_set("nand_title") || !args.empty() || save_state_path)
+    {
+      fprintf(stderr, "--qa-load-snapshot boots its own FIFO log; give no game or save state\n");
+      return 1;
+    }
+    std::string dff_path;
+    if (!QaExport::LoadSnapshot(&dff_path))
+      return 1;
+    qa_media = QaExport::GetOptions().snapshot;
+    boot = BootParameters::GenerateFromFile(
+        dff_path, BootSessionData(std::nullopt, DeleteSavestateAfterBoot::No));
+    game_specified = true;
+  }
+  else if (options.is_set("exec"))
   {
     const std::list<std::string> paths_list = options.all("exec");
     const std::vector<std::string> paths{std::make_move_iterator(std::begin(paths_list)),

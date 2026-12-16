@@ -24,6 +24,29 @@ DolphinNoGUI -u <clean user dir> -e <disc> --qa-export <dir> --qa-vblanks 1800 \
 Use a fresh `-u` user directory for every run: a memory card left by an earlier run changes
 what the game does.
 
+## Snapshot replay (`qa_snapshot_v1`, `.qasnap`)
+
+```
+DolphinNoGUI -u <clean user dir> --platform=headless --qa-load-snapshot <file.qasnap> \
+  --qa-export <dir> [--qa-step-frames <K>] [--qa-pass-dump-frame <N>] --qa-timeout 120
+```
+
+Takes a GameCube (`console_id` 2) `TIER_GPUPACK` snapshot: the magic, version, console, tier,
+size and SHA-256 trailer are checked before anything is written, and `META` must agree with the
+header. The `FIFO` chunk (a Dolphin `.dff`; stored, LZ4 or XPRESS) is unpacked into the export
+directory, replayed by the FIFO player and deleted on exit. No game, disc or BIOS is needed.
+
+- One `.dff` frame is one vblank, numbered 1..K; guest vblank is `snapshot_base_vblank` + N.
+  K is `--qa-step-frames`, else `--qa-vblanks`, else the header's `frame_span`, else every frame.
+- Frames, draws and geometry are exported for every frame without further flags.
+- `--qa-pass-dump-frame N` dumps frame N itself (N from 1 to K).
+- The frame PNG is taken at the frame's XFB copy (immediate XFB), not at a VI field.
+- CPU digests describe the FIFO player, not the game, and there is no audio.
+
+| Extra flag | Meaning |
+|---|---|
+| `--qa-geom` | `bones_or_verts.bin` (`PGEOM001`) for the recorded draws: XF position matrices, model and clip-space vertices. On by default for a snapshot. |
+
 ## Bundle
 
 - `meta.json` (also written as `manifest.json`): schema, console, clocks, memory regions, enabled
