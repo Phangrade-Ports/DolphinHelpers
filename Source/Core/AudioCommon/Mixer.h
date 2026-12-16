@@ -59,6 +59,11 @@ public:
   // 54000000 doesn't work here as it doesn't evenly divide with 32000, but 108000000 does
   static constexpr u64 FIXED_SAMPLE_RATE_DIVIDEND = 54000000 * 2;
 
+  // QA export tap: guest-clocked big-endian R/L samples before resampling. Null when unused.
+  using QaTap = void (*)(bool streaming, const s16* samples, std::size_t num_samples,
+                         u32 rate_divisor);
+  static inline QaTap s_qa_tap = nullptr;
+
 private:
   const std::size_t SURROUND_CHANNELS = 6;
 

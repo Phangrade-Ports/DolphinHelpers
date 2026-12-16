@@ -57,6 +57,13 @@ add_library(core
   ConfigManager.h
   Core.cpp
   Core.h
+  QaExport/QaAudio.cpp
+  QaExport/QaCli.cpp
+  QaExport/QaExport.h
+  QaExport/QaRam.cpp
+  QaExport/QaSession.cpp
+  QaExport/QaState.h
+  QaExport/qa_export_common.h
   SoAL/LuaDebuggerController.cpp
   SoAL/LuaDebuggerController.h
   SoAL/LuaDebuggerEvents.cpp

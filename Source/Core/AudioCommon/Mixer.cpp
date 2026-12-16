@@ -215,6 +215,9 @@ std::size_t Mixer::MixSurround(float* samples, std::size_t num_samples)
 
 void Mixer::PushSamples(const s16* samples, std::size_t num_samples)
 {
+  if (s_qa_tap) [[unlikely]]
+    s_qa_tap(false, samples, num_samples, static_cast<u32>(m_dma_mixer.GetInputSampleRateDivisor()));
+
   if (IsOutputSampleRateValid())
   {
     // Big-endian RL-orderered stereo samples.
@@ -238,6 +241,10 @@ void Mixer::PushSamples(const s16* samples, std::size_t num_samples)
 
 void Mixer::PushStreamingSamples(const s16* samples, std::size_t num_samples)
 {
+  if (s_qa_tap) [[unlikely]]
+    s_qa_tap(true, samples, num_samples,
+             static_cast<u32>(m_streaming_mixer.GetInputSampleRateDivisor()));
+
   if (IsOutputSampleRateValid())
   {
     // Big-endian RL-orderered stereo samples.

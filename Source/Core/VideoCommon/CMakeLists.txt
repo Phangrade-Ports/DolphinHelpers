@@ -46,6 +46,8 @@ add_library(videocommon
   BPMemory.h
   BPStructs.cpp
   BPStructs.h
+  QaExport/QaDraws.cpp
+  QaExport/QaPasses.cpp
   CommandProcessor.cpp
   CommandProcessor.h
   ConstantManager.h

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "VideoCommon/VertexLoaderManager.h"
+#include "Core/QaExport/QaExport.h"
 
 #include <algorithm>
 #include <iterator>
@@ -444,6 +445,8 @@ int RunVertices(int vtx_attr_group, OpcodeDecoder::Primitive primitive, int coun
                           primitive < OpcodeDecoder::Primitive::GX_DRAW_LINES);
 
     const int stride = loader->m_native_vtx_decl.stride;
+    const bool qa_draw =
+        QaExport::g_gx && QaExport::DrawBegin(static_cast<int>(primitive), count, vtx_attr_group);
     do
     {
       const int max_vertices = 16380;  // Max is 16383, but 16380 is divisible by both 4 and 3
@@ -453,6 +456,8 @@ int RunVertices(int vtx_attr_group, OpcodeDecoder::Primitive primitive, int coun
                                                                   cullall || can_cpu_cull);
 
       const int num_loaded = loader->RunVertices(src, dst.GetPointer(), run);
+      if (qa_draw) [[unlikely]]
+        QaExport::DrawVertices(dst.GetPointer(), num_loaded, loader->m_native_vtx_decl);
       src += loader->m_vertex_size * max_vertices;
 
       if (can_cpu_cull && !cullall)
@@ -472,6 +477,8 @@ int RunVertices(int vtx_attr_group, OpcodeDecoder::Primitive primitive, int coun
 
       ADDSTAT(g_stats.this_frame.num_prims, num_loaded);
     } while (count);
+    if (qa_draw) [[unlikely]]
+      QaExport::DrawEnd();
 
     INCSTAT(g_stats.this_frame.num_primitive_joins);
   }

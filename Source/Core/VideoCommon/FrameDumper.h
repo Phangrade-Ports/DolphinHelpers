@@ -99,6 +99,10 @@ private:
   std::mutex m_screenshot_lock;
   std::string m_screenshot_name;
 
+  // QA export frame PNG, set on the video thread and read by the dump thread.
+  std::string m_qa_pending_path;
+  std::string m_qa_frame_path;
+
   Common::EventHook m_frame_end_handle;
 };
 

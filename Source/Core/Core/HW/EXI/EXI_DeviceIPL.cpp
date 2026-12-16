@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "Core/HW/EXI/EXI_DeviceIPL.h"
+#include "Core/QaExport/QaExport.h"
 
 #include <cstring>
 #include <string>
@@ -409,6 +410,12 @@ u32 CEXIIPL::GetEmulatedTime(Core::System& system, u32 epoch)
 
     // let's keep time moving forward, regardless of what it starts at
     ltime += system.GetCoreTiming().GetTicks() / system.GetSystemTimers().GetTicksPerSecond();
+  }
+  else if (QaExport::Enabled())
+  {
+    // QA export: the custom RTC value plus guest time, never the host clock.
+    ltime = Config::Get(Config::MAIN_CUSTOM_RTC_VALUE) +
+            system.GetCoreTiming().GetTicks() / system.GetSystemTimers().GetTicksPerSecond();
   }
   else if (NetPlay::IsNetPlayRunning())
   {

@@ -21,6 +21,7 @@
 #include "Core/Core.h"
 #include "Core/DolphinAnalytics.h"
 #include "Core/Host.h"
+#include "Core/QaExport/QaExport.h"
 #include "Core/System.h"
 
 #include "UICommon/CommandLineParse.h"
@@ -154,6 +155,9 @@ std::unique_ptr<GBAHostInterface> Host_CreateGBAHost(std::weak_ptr<HW::GBA::Core
 static std::unique_ptr<Platform> GetPlatform(const optparse::Values& options)
 {
   std::string platform_name = static_cast<const char*>(options.get("platform"));
+  // QA export runs never open a window.
+  if (platform_name.empty() && QaExport::Enabled())
+    platform_name = "headless";
 
 #if HAVE_X11
   if (platform_name == "x11" || platform_name.empty())
@@ -186,6 +190,10 @@ static std::unique_ptr<Platform> GetPlatform(const optparse::Values& options)
 
 int main(const int argc, char* argv[])
 {
+  int qa_argc = argc;
+  if (!QaExport::ParseArgs(&qa_argc, argv))
+    return 1;
+
   const auto parser =
       CommandLineParse::CreateParser(CommandLineParse::ParserOptions::OmitGUIOptions);
   parser->add_option("-p", "--platform")
@@ -210,7 +218,7 @@ int main(const int argc, char* argv[])
 #endif
       });
 
-  optparse::Values& options = CommandLineParse::ParseArguments(parser.get(), argc, argv);
+  optparse::Values& options = CommandLineParse::ParseArguments(parser.get(), qa_argc, argv);
   std::vector<std::string> args = parser->args();
 
   std::optional<std::string> save_state_path;
@@ -220,12 +228,14 @@ int main(const int argc, char* argv[])
   }
 
   std::unique_ptr<BootParameters> boot;
+  std::string qa_media;
   bool game_specified = false;
   if (options.is_set("exec"))
   {
     const std::list<std::string> paths_list = options.all("exec");
     const std::vector<std::string> paths{std::make_move_iterator(std::begin(paths_list)),
                                          std::make_move_iterator(std::end(paths_list))};
+    qa_media = paths.empty() ? std::string() : paths.front();
     boot = BootParameters::GenerateFromFile(
         paths, BootSessionData(save_state_path, DeleteSavestateAfterBoot::No));
     game_specified = true;
@@ -244,6 +254,7 @@ int main(const int argc, char* argv[])
   }
   else if (args.size())
   {
+    qa_media = args.front();
     boot = BootParameters::GenerateFromFile(
         args.front(), BootSessionData(save_state_path, DeleteSavestateAfterBoot::No));
     args.erase(args.begin());
@@ -276,6 +287,13 @@ int main(const int argc, char* argv[])
     UICommon::ShutdownControllers();
     UICommon::Shutdown();
   });
+
+  if (QaExport::Enabled())
+  {
+    QaExport::ApplyConfig();
+    if (!QaExport::Begin(qa_media))
+      return 1;
+  }
 
   if (save_state_path && !game_specified)
   {
@@ -318,6 +336,9 @@ int main(const int argc, char* argv[])
 
   Core::Shutdown(Core::System::GetInstance());
   s_platform.reset();
+
+  if (QaExport::Enabled() && !QaExport::Finish())
+    return 2;
 
   return 0;
 }

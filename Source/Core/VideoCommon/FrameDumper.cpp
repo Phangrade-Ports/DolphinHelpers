@@ -9,6 +9,7 @@
 
 #include "Core/Config/GraphicsSettings.h"
 #include "Core/Config/MainSettings.h"
+#include "Core/QaExport/QaExport.h"
 
 #include "VideoCommon/AbstractFramebuffer.h"
 #include "VideoCommon/AbstractGfx.h"
@@ -68,6 +69,7 @@ void FrameDumper::DumpCurrentFrame(const AbstractTexture* src_texture,
                                                  m_frame_dump_readback_texture->GetRect());
   m_last_frame_state = m_ffmpeg_dump.FetchState(ticks, frame_number);
   m_frame_dump_needs_flush = true;
+  m_qa_pending_path = QaExport::TakeFramePngPath();
 }
 
 bool FrameDumper::CheckFrameDumpRenderTexture(u32 target_width, u32 target_height)
@@ -171,6 +173,8 @@ void FrameDumper::ShutdownFrameDumping()
 void FrameDumper::DumpFrameData(const u8* data, int w, int h, int stride)
 {
   m_frame_dump_data = FrameData{data, w, h, stride, m_last_frame_state};
+  m_qa_frame_path = std::move(m_qa_pending_path);
+  m_qa_pending_path.clear();
 
   if (!m_frame_dump_thread_running.IsSet())
   {
@@ -233,6 +237,9 @@ void FrameDumper::FrameDumpThreadFunc()
       m_screenshot_name.clear();
       m_screenshot_completed.Set();
     }
+
+    if (!m_qa_frame_path.empty() && !DumpFrameToPNG(frame, m_qa_frame_path))
+      QaExport::NoteDropped();
 
     if (Config::Get(Config::MAIN_MOVIE_DUMP_FRAMES))
     {
@@ -348,6 +355,9 @@ void FrameDumper::SaveScreenshot(std::string filename)
 bool FrameDumper::IsFrameDumping() const
 {
   if (m_screenshot_request.IsSet())
+    return true;
+
+  if (QaExport::WantFramePng())
     return true;
 
   if (Config::Get(Config::MAIN_MOVIE_DUMP_FRAMES))

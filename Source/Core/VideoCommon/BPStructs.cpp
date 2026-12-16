@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "VideoCommon/BPStructs.h"
+#include "Core/QaExport/QaExport.h"
 
 #include <algorithm>
 #include <cstring>
@@ -297,6 +298,12 @@ static void BPWritten(PixelShaderManager& pixel_shader_manager, XFStateManager& 
 
     const u32 copy_width = srcRect.GetWidth();
     const u32 copy_height = srcRect.GetHeight();
+
+    if (QaExport::g_gx) [[unlikely]]
+    {
+      QaExport::OnEfbCopy(PE_copy.copy_to_xfb, destAddr, srcRect.left, srcRect.top, srcRect.right,
+                          srcRect.bottom, PE_copy.clear);
+    }
 
     if (destStride != 0)
     {
