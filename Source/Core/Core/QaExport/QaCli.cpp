@@ -8,9 +8,11 @@
 #include <thread>
 
 #include "Common/Config/Config.h"
+#include "Common/FileUtil.h"
 #include "Common/MsgHandler.h"
 #include "Core/Config/GraphicsSettings.h"
 #include "Core/Config/MainSettings.h"
+#include "Core/PowerPC/PowerPC.h"
 #include "Core/QaExport/QaSnapshot.h"
 #include "Core/QaExport/QaState.h"
 #include "VideoCommon/VideoConfig.h"
@@ -158,6 +160,39 @@ void ApplyConfig()
   Config::SetCurrent(Config::MAIN_CUSTOM_RTC_VALUE,
                      static_cast<u32>(Detail::S().snapshot.rtc_seed));
   Config::SetCurrent(Config::GFX_EFB_SCALE, 1);
+  // Maximum accuracy, no speed shortcuts. The oracle trades speed for the real hardware's result:
+  // interpreter CPU with the accurate cache, MMU, FPRF and NaN handling, DSP LLE interpreter,
+  // no idle-skip, no fastmem, and every EFB/XFB copy reaches RAM at the time the game made it.
+  Config::SetCurrent(Config::MAIN_CPU_CORE, PowerPC::CPUCore::Interpreter);
+  Config::SetCurrent(Config::MAIN_ACCURATE_CPU_CACHE, true);
+  Config::SetCurrent(Config::MAIN_MMU, true);
+  Config::SetCurrent(Config::MAIN_FPRF, true);
+  Config::SetCurrent(Config::MAIN_ACCURATE_NANS, true);
+  Config::SetCurrent(Config::MAIN_FASTMEM, false);
+  Config::SetCurrent(Config::MAIN_SYNC_ON_SKIP_IDLE, false);
+  // DSP LLE needs the DSP ROM and coefficient dumps in Sys/GC beside the executable.
+  if (File::Exists(File::GetSysDirectory() + "GC/dsp_rom.bin") &&
+      File::Exists(File::GetSysDirectory() + "GC/dsp_coef.bin"))
+  {
+    Config::SetCurrent(Config::MAIN_DSP_HLE, false);
+    Config::SetCurrent(Config::MAIN_DSP_JIT, false);
+  }
+  else
+  {
+    Config::SetCurrent(Config::MAIN_DSP_HLE, true);
+    std::fprintf(stderr, "qa: Sys/GC/dsp_rom.bin or dsp_coef.bin missing, using DSP HLE\n");
+  }
+  Config::SetCurrent(Config::MAIN_FAST_DISC_SPEED, false);
+  Config::SetCurrent(Config::MAIN_LOW_DCBZ_HACK, false);
+  Config::SetCurrent(Config::GFX_HACK_EFB_ACCESS_ENABLE, true);
+  Config::SetCurrent(Config::GFX_HACK_BBOX_ENABLE, true);
+  Config::SetCurrent(Config::GFX_HACK_SKIP_EFB_COPY_TO_RAM, false);
+  Config::SetCurrent(Config::GFX_HACK_SKIP_XFB_COPY_TO_RAM, false);
+  Config::SetCurrent(Config::GFX_HACK_DEFER_EFB_COPIES, false);
+  Config::SetCurrent(Config::GFX_HACK_EFB_EMULATE_FORMAT_CHANGES, true);
+  Config::SetCurrent(Config::GFX_HACK_FAST_TEXTURE_SAMPLING, false);
+  Config::SetCurrent(Config::GFX_HACK_VERTEX_ROUNDING, false);
+  Config::SetCurrent(Config::GFX_HACK_EARLY_XFB_OUTPUT, false);
   // Present every field so frame PNGs exist for every requested vblank.
   Config::SetCurrent(Config::GFX_HACK_SKIP_DUPLICATE_XFBS, false);
   Config::SetCurrent(Config::GFX_FRAME_DUMPS_RESOLUTION_TYPE,

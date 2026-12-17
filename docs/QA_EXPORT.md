@@ -66,3 +66,7 @@ directory, replayed by the FIFO player and deleted on exit. No game, disc or BIO
 
 Hashes use `qa_export_common.h` (FNV-1a over little-endian 64-bit words). RAM bytes stay in guest
 (big-endian) order. Compare two bundles with PortPipeline's `tools/qa/emu_parity_diff.py`.
+
+## Accuracy settings
+
+`--qa-export` also forces maximum accuracy: interpreter CPU with accurate cache, MMU, FPRF and NaN handling, no fastmem or idle skip, DSP LLE interpreter, and every EFB/XFB copy written to RAM with no deferral, early XFB output or fast texture sampling. DSP LLE needs `Sys/GC/dsp_rom.bin` and `dsp_coef.bin` beside `DolphinNoGUI.exe`; without them the run says so on stderr and keeps the HLE DSP. A live boot is about 25 times slower than before. Snapshot replays are unaffected apart from fast texture sampling (up to 2 of 255 on some pixels).
